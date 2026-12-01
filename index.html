@@ -217,6 +217,12 @@ td.n .um{font-weight:400;color:var(--slab);font-size:13px;margin-left:3px}
 /* ---- raportare ---- */
 .rap td{padding:7px 0}
 .rap th+th,.rap td+td{padding-left:8px}
+/* v2.10.0: materialul în plus, în secțiunea lui */
+.rap-extra td{background:#fff8e6}
+.rap-extra input[data-k="den"]{width:100%}
+.rx-um{display:block;margin-top:4px}
+.rx-um input{display:inline-block;width:72px;min-height:34px;padding:4px 8px}
+.rx-sterge{position:static;color:var(--rosu)}
 /* v2.9.3 (T3 #15, T6 c13): pe 320–400 px, materialul pe tot rândul, estimat / consumat / diferența dedesubt */
 @media (max-width:400px){
   table.rap:not(.mic) tr{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);column-gap:8px;align-items:center;border-bottom:1px solid var(--linie)}
@@ -6285,6 +6291,10 @@ function ecranTipNou() {
       ${alege('finantare', 'Finanțare (tipul proiectului)', d.tipFinantare, FINANTARI)}
       ${CU_PROSUMATOR.includes(d.tip) ? bifa('prosumator', 'Clientul a cerut dosar de prosumator (lucrarea se închide la primirea certificatului)', d.prosumatorSolicitat) : ''}
     </div></section>
+    ${d.tip === 'interventie' ? `<section class="card"><h2>Problema semnalată</h2><div class="corp">
+      ${alege('gravitate', 'Gravitatea (stabilește termenul de rezolvare)', d.gravitate || '', optGravitate())}
+      ${zona('problema', 'Ce se știe până acum (opțional; apare la „Situația constatată”)', d.problema || '')}
+      <div class="ajutor">${planifica ? 'Termenul se socotește de azi.' : 'Lucrarea ajunge la Planificare, cu termenul socotit de azi; Planificarea alege echipa și intervalul.'}</div></div></section>` : ''}
     ${planifica ? `<section class="card"><h2>Planificare</h2><div class="corp"><div class="randuri2">
       ${alege('echipa', 'Echipa', d.echipa, optEchipe())}
       ${camp('data', 'Data planificată', d.data, '', 'date')}</div>
@@ -6304,7 +6314,8 @@ function ecranTipNou() {
   const citeste = () => Object.assign(d, { client: v('client').trim(), adresa: v('adresa').trim(), judet: v('judet') || '', telefon: v('telefon').trim(),
     inRegistru: $('#x-in_registru') ? !!v('in_registru') : d.inRegistru,
     partener_id: v('partener') || d.partener_id || '', tipFinantare: v('finantare'), prosumatorSolicitat: !!v('prosumator'),
-    echipa: planifica ? v('echipa') : d.echipa, data: planifica ? v('data') : d.data });
+    echipa: planifica ? v('echipa') : d.echipa, data: planifica ? v('data') : d.data,
+    gravitate: $('#x-gravitate') ? v('gravitate') : d.gravitate, problema: $('#x-problema') ? v('problema').trim() : d.problema });
   document.querySelectorAll('[data-tip]').forEach((b) => { b.onclick = () => { citeste(); d.tip = b.dataset.tip; ecranTipNou(); }; });
   // v2.9.14 (UX 14 nov, B2): butonul spune ce face
   bara('<button class="buton gol" id="x-renunt">Renunță</button><button class="buton" id="x-continua">Creează lucrarea</button>');
@@ -6321,6 +6332,7 @@ function ecranTipNou() {
     // v2.9.14 (UX 14 nov, B2, N14): toate lipsurile deodată, în pagină; data e opțională (fără dată → „De planificat”), echipa doar cu dată
     const lipsa = [];
     if (!d.client) lipsa.push({ cheie: 'client', nume: 'Numele clientului' });
+    if (d.tip === 'interventie' && !d.gravitate) lipsa.push({ cheie: 'gravitate', nume: 'Gravitatea intervenției: din ea iese termenul pentru Planificare' });
     if (['interventie', 'vizita_tehnica'].includes(d.tip) && !d.adresa) lipsa.push({ cheie: 'adresa', nume: 'Adresa lucrării: echipa merge acolo, iar procesul verbal o trece la „Locul de instalare”' });
     if (K.activ && (K.parteneri || []).length && !d.partener_id) lipsa.push({ cheie: 'partener', nume: 'Cine execută lucrarea (inoSOLAR sau partener)' });
     if (planifica && d.data && !d.echipa) lipsa.push({ cheie: 'echipa', nume: 'Echipa: cu o dată planificată, lucrarea are nevoie și de echipă' });
@@ -6344,6 +6356,8 @@ function ecranTipNou() {
     const l = A().lucrareNoua();
     Object.assign(l, { tip: d.tip, client: d.client, client_id: d.client_id || null, adresa: d.adresa, judet: d.judet || '', telefon: d.telefon, tipFinantare: d.tipFinantare,
       partener_id: d.partener_id || null, prosumatorSolicitat: CU_PROSUMATOR.includes(d.tip) ? !!d.prosumatorSolicitat : false });
+    // v2.10.0: termenul după gravitate și ce s-a semnalat (devine „Situația constatată”, se poate completa pe teren)
+    if (d.tip === 'interventie') { puneTermen(l, d.gravitate); if (d.problema) l.interventie = { constatat: d.problema }; }
     if (planifica && d.echipa) {
       l._echipa_id = d.echipa; l.echipa = K.numeEchipa(d.echipa);
       if (d.data) l.planificare = { data: d.data, echipa_id: d.echipa };
@@ -6802,12 +6816,18 @@ function htmlDateClient(l) {
       ${(K.parteneri || []).length ? alege('dc-partener', 'Partener', l.partener_id || '', optParteneri(l.partener_id)) : ''}
       ${alege('dc-finantare', 'Finanțare (tipul proiectului)', l.tipFinantare || 'Non Casa Verde', FINANTARI)}
       ${CU_PROSUMATOR.includes(tipL(l)) ? bifa('dc-prosumator', 'Clientul a cerut dosar de prosumator', l.prosumatorSolicitat) : ''}` : ''}
-    ${planifica ? `<div class="randuri2">${alege('dc-echipa', 'Echipa', l._echipa_id || '', optEchipe(), r !== 'admin' && !neinceputa(l) ? 'disabled' : '')}${camp('dc-data', 'Data planificată', (l.planificare || {}).data || '', '', 'date')}</div>
+    ${tipL(l) === 'interventie' && neinceputa(l) ? `${alege('dc-grav', 'Gravitatea (stabilește termenul)', (l.termen || {}).gravitate || '', optGravitate())}
+      ${termenL(l) ? `<div class="ajutor">Termen de rezolvare: ${E(dataRo(l.termen.pana))} (${E(zileText(l.termen.zile))} de la ${E(dataRo(l.termen.stabilit))}).</div>` : ''}` : ''}
+    ${planifica ? `<div class="randuri2">${alege('dc-echipa', 'Echipa', l._echipa_id || '', optEchipe(), r !== 'admin' && !neinceputa(l) ? 'disabled' : '')}${camp('dc-data', tipL(l) === 'interventie' ? 'De la data' : 'Data planificată', (l.planificare || {}).data || '', '', 'date')}</div>
+      ${tipL(l) === 'interventie' ? `${camp('dc-pana', 'Până la data (intervalul în care echipa o face; opțional)', panaPlan(l) || (!(l.planificare || {}).data && termenL(l) ? l.termen.pana : ''), '', 'date')}
+      <div class="ajutor">Echipa face intervenția oricând în interval, când trece pe traseu.</div>` : ''}
       ${r !== 'admin' && !neinceputa(l) ? '<div class="ajutor">Lucrarea a început: echipa o mai schimbă doar Adminul. Data se poate muta.</div>' : ''}
       <button class="adauga" id="x-planifica">Salvează planificarea</button>${htmlStare('plan:' + l.id)}` : ''}
   </div></details></section>`;
 }
 function citesteDateClient(l) {
+  // v2.10.0: gravitatea intervenției (termenul se socotește de la ziua în care a fost stabilit prima dată)
+  if ($('#x-dc-grav') && v('dc-grav') && v('dc-grav') !== (l.termen || {}).gravitate) puneTermen(l, v('dc-grav'));
   if (!$('#x-dc-client')) return;
   l.client = v('dc-client').trim(); l.adresa = v('dc-adresa').trim(); l.telefon = v('dc-telefon').trim();
   if ($('#x-dc-judet')) l.judet = v('dc-judet') || '';
@@ -7092,13 +7112,16 @@ function legaLucrare(l) {
     x.materiale.splice(+b.dataset.stergeMat, 1); ecranLucrare();
   }; });
   if ($('#x-planifica')) $('#x-planifica').onclick = async () => {
-    const ech = v('dc-echipa'), data = v('dc-data');
+    const ech = v('dc-echipa'), data = v('dc-data'), pana = $('#x-dc-pana') ? v('dc-pana') : '';
     // v2.9.15 (N14): lipsurile la câmp; data trecută în fereastra aplicației
-    if (A().aratLipsuri([!ech && { cheie: 'dc-echipa', nume: 'Alegeți echipa.' }, !data && { cheie: 'dc-data', nume: 'Alegeți data.' }].filter(Boolean), { prefix: 'x-', faraRezumat: true })) return;
+    if (A().aratLipsuri([!ech && { cheie: 'dc-echipa', nume: 'Alegeți echipa.' }, !data && { cheie: 'dc-data', nume: 'Alegeți data.' },
+      data && pana && pana < data && { cheie: 'dc-pana', nume: '„Până la” e înaintea datei de început.' }].filter(Boolean), { prefix: 'x-', faraRezumat: true })) return;
     if (data < azi() && data !== (l.planificare || {}).data && !(await confirma({ titlu: 'Dată în trecut', text: `Data planificată (${dataRo(data)}) e în trecut. Continuați?`, ok: 'Planifică așa', renunta: 'Schimb data' }))) return;
     if (ech !== l._echipa_id && K.rol() !== 'admin' && !neinceputa(l)) { eroareCamp('dc-echipa', 'Lucrarea a început: echipa o mai schimbă doar Adminul.'); return; }
     if (ech !== l._echipa_id) { l._echipa_id = ech; l.echipa = K.numeEchipa(ech); l._alocati = []; }
     l.planificare = Object.assign({}, l.planificare || {}, { data, echipa_id: ech });
+    // v2.10.0: intervalul intervenției („până la” egal cu „de la” = o zi fixă)
+    if ($('#x-dc-pana')) { if (pana && pana > data) l.planificare.pana = pana; else delete l.planificare.pana; }
     citesteDateClient(l);
     A().salveaza(l); ecranLucrare(); urmaresteTrimiterea(l, 'plan', 'planificarea');
   };
@@ -8649,7 +8672,40 @@ const dataPlan = (l) => ((l.planificare || {}).data || '').slice(0, 10);
 const echipaPlan = (l) => (l.planificare || {}).echipa_id || l._echipa_id || '';
 // lucrarea n-a început încă (echipa se poate schimba de Planificare); una începută o mută doar Adminul
 const neinceputa = (l) => ['planificat', 'antecalcul', 'necalculat'].includes(A().stareLucrare(l));
-const eRestanta = (l) => { const d = dataPlan(l); return !!d && d < isoLocal(new Date()) && ['planificat', 'antecalcul'].includes(A().stareLucrare(l)); };
+// v2.10.0 (ședința din 23 nov 2026): intervenția are un termen după gravitate, iar Planificarea îi dă un interval
+// („de la” = data planificată, „până la” = planificare.pana), nu o zi fixă: echipa o face când trece pe acolo.
+// Tabelul de termene îl schimbă Adminul din Setări (cheia „termene_interventii”); până atunci, 1 / 3 / 5 / 7 zile.
+const TERMENE_STD = [{ k: 'urgenta', t: 'Urgentă – sistem oprit', zile: 1 }, { k: 'mare', t: 'Mare', zile: 3 }, { k: 'medie', t: 'Medie', zile: 5 }, { k: 'mica', t: 'Mică', zile: 7 }];
+const termene = () => { const x = (K.setari || {}).termene_interventii; return Array.isArray(x) && x.length ? x : TERMENE_STD; };
+const gravitateInt = (k) => termene().find((g) => g.k === k) || null;
+const termenL = (l) => (tipL(l) === 'interventie' && l.termen && l.termen.pana ? l.termen : null);
+const panaPlan = (l) => ((l.planificare || {}).pana || '').slice(0, 10);
+const zileText = (n) => `${n} ${+n === 1 ? 'zi' : 'zile'}`;
+function puneTermen(l, k) {
+  const g = gravitateInt(k);
+  if (!g) { delete l.termen; return; }
+  const de = (l.termen && l.termen.stabilit) || isoLocal(new Date());
+  l.termen = { gravitate: g.k, zile: +g.zile, stabilit: de, pana: plusZile(de, +g.zile) };
+}
+const optGravitate = () => [{ v: '', t: 'alegeți gravitatea' }].concat(termene().map((g) => ({ v: g.k, t: `${g.t} – termen ${zileText(g.zile)}` })));
+// „termen 04.12 · mare” (fără dată planificată) sau „04.12 → 06.12” (cu interval)
+function textTermen(l) {
+  if (tipL(l) !== 'interventie') return '';
+  const d = dataPlan(l), p = panaPlan(l);
+  if (d && p && p > d) return `${ziScurta(d)} → ${ziScurta(p)}`;
+  const t = termenL(l);
+  if (!t || d) return '';
+  const g = gravitateInt(t.gravitate);
+  return `termen ${ziScurta(t.pana)}${g ? ' · ' + g.t.split(' –')[0].toLowerCase() : ''}`;
+}
+const limitaL = (l) => { const d = dataPlan(l), p = panaPlan(l); return d ? (tipL(l) === 'interventie' && p > d ? p : d) : ((termenL(l) || {}).pana || ''); };
+// restanță: data (sau capătul intervalului) a trecut și lucrarea n-a început; intervenția neplanificată, când i-a trecut termenul
+const eRestanta = (l) => {
+  const azi_ = isoLocal(new Date()), st = A().stareLucrare(l), d = dataPlan(l);
+  if (d) return limitaL(l) < azi_ && ['planificat', 'antecalcul'].includes(st);
+  const t = termenL(l);
+  return !!t && t.pana < azi_ && ['planificat', 'antecalcul', 'necalculat'].includes(st);
+};
 // v2.9.3 (T8 #9): localitatea, oriunde ar fi în adresă („Oradea, str. X 5” sau „Str. Clujului 17, Aleșd”)
 const STRADA = /^(str\.?|strada|bd\.?|bdul|bulevardul|calea|aleea|al\.|piața|pța|nr\.?|bl\.?|sc\.?|ap\.?|et\.?|șos\.?|soseaua|intrarea|int\.)\s|^\d/i;
 const localitate = (l) => {
@@ -8672,15 +8728,15 @@ function ecranCalendar() {
   let echipe = (K.oameni.echipe || []).slice();
   if (['lider', 'mentenanta'].includes(r) && K.profil) echipe = echipe.filter((e) => e.id === K.profil.echipa_id);
   const inSapt = toate.filter((l) => { const d = dataPlan(l); return d >= zile[0] && d <= zile[6]; });
-  const deplanificat = toate.filter((l) => COZI.dePlanificat.f(l));   // v2.9.2: aceeași regulă ca pe Start și în meniu
-  const restante = toate.filter(eRestanta).sort((a, b) => dataPlan(a).localeCompare(dataPlan(b)));
+  const deplanificat = toate.filter((l) => COZI.dePlanificat.f(l)).sort(COZI.dePlanificat.ordine);   // v2.9.2: aceeași regulă ca pe Start și în meniu
+  const restante = toate.filter(eRestanta).sort((a, b) => limitaL(a).localeCompare(limitaL(b)));
   const sel = c.sel && K.citesteUna(c.sel);
   const cip = (l) => {
     const s = STARE_TEXT(l);
     // doar lucrările neterminate se mută; cele raportate sau închise doar se deschid (E4)
     const mutabila = ed && !INCHISE.includes(A().stareLucrare(l));
     return `<button type="button" class="cal-lucrare${eRestanta(l) ? ' restanta' : ''}${sel && sel.id === l.id ? ' ales' : ''} st-${E(s.c || 'x')}" data-cal-l="${E(l.id)}"${mutabila ? ' draggable="true" data-cal-m="1"' : ''}>
-      <b>${E(TIPURI[tipL(l)].scurt)}</b> ${E(l.client || 'fără nume')}<span>${E([localitate(l), l.judet].filter(Boolean).join(' · '))}</span></button>`;
+      <b>${E(TIPURI[tipL(l)].scurt)}</b> ${E(l.client || 'fără nume')}<span>${E([localitate(l), l.judet, textTermen(l)].filter(Boolean).join(' · '))}</span></button>`;
   };
   const randEchipa = (e) => {
     const ale = inSapt.filter((l) => echipaPlan(l) === e.id);
@@ -8712,7 +8768,7 @@ function ecranCalendar() {
     <div class="cal-grila"><table class="cal"><thead><tr><th><span class="sr">Echipa</span></th>${zile.map((z, i) => `<th class="${z === azi_ ? 'azi' : ''}">${ZILE_SCURT[i]}<span>${ziScurta(z)}</span></th>`).join('')}</tr></thead>
       <tbody>${echipe.map(randEchipa).join('') || '<tr><td colspan="8" class="ajutor">Nu există echipe.</td></tr>'}</tbody></table></div>
     ${faraEchipa.length ? `<section class="card"><h2>Planificate săptămâna aceasta, fără echipă (${faraEchipa.length})</h2><div class="corp">${lista(faraEchipa, '')}</div></section>` : ''}
-    <section class="card"><h2>Restanțe (${restante.length})</h2><div class="corp">${lista(restante, 'Nicio lucrare rămasă în urmă: toate cele cu data trecută au început.')}</div></section>
+    <section class="card"><h2>Restanțe (${restante.length})</h2><div class="corp">${lista(restante, 'Nicio lucrare rămasă în urmă: toate cele cu data (sau termenul) trecută au început.')}</div></section>
     ${r !== 'lider' && r !== 'mentenanta' ? `<section class="card"><h2>De planificat (${deplanificat.length})</h2><div class="corp">${lista(deplanificat, 'Toate lucrările deschise au o dată.')}</div></section>` : ''}`;
   if (derulare && $('.cal-grila')) $('.cal-grila').scrollLeft = derulare;
   // v2.9.3 (T2 S18): pe telefon, grila pornește la ziua de azi, nu la luni
@@ -8770,15 +8826,19 @@ async function planificaIn(l, echipa, data) {
   const aviz = (t) => { c.aviz = { t, c: 'warn', la: Date.now() }; c.sel = null; ecranCalendar(); };
   if (INCHISE.includes(st)) return aviz(`${l.client || 'Lucrarea'}: e deja raportată sau închisă, nu se mai planifică.`);
   if (muta && K.rol() !== 'admin' && !neinceputa(l)) return aviz(`${l.client || 'Lucrarea'}: lucrarea a început, echipa o poate schimba doar Adminul. Puteți muta doar data, la aceeași echipă.`);
-  const text = `${l.client || 'Lucrarea'} → ${K.numeEchipa(echipa)}, ${dataRo(data)}`;
+  // v2.10.0: intervenția primește un interval: capătul rămâne cel ales înainte sau termenul, dacă nu sunt înaintea datei noi
+  const interv = tipL(l) === 'interventie';
+  const pana = interv ? [panaPlan(l), (termenL(l) || {}).pana].find((x) => x && x > data) || '' : '';
+  const text = `${l.client || 'Lucrarea'} → ${K.numeEchipa(echipa)}, ${dataRo(data)}${pana ? ' – ' + dataRo(pana) : ''}`;
   const trecut = data < isoLocal(new Date()) ? '\n\nAtenție: data aleasă e în trecut.' : '';
   if (!(await confirma({ titlu: 'Planificați lucrarea?', text: 'Planificați: ' + text + '?' + trecut.replace(/\n+/g, ' ') + (muta && (l._alocati || []).length ? ' Membrii alocați la echipa veche se scot de la lucrare.' : ''), ok: 'Planifică' }))) return;
   if (muta) { l._echipa_id = echipa; l.echipa = K.numeEchipa(echipa); l._alocati = []; }
   const dataVeche = ((l.planificare || {}).data || '').slice(0, 10);
   l.planificare = Object.assign({}, l.planificare || {}, { data, echipa_id: echipa });
+  if (interv) { if (pana) l.planificare.pana = pana; else delete l.planificare.pana; }
   A().salveaza(l);
   c.sel = null;
-  c.aviz = { t: `${l.client || 'Lucrarea'}: planificată pe ${dataRo(data)} la ${K.numeEchipa(echipa)}.`, c: 'ok', la: Date.now() };
+  c.aviz = { t: `${l.client || 'Lucrarea'}: planificată ${pana ? `în intervalul ${dataRo(data)} – ${dataRo(pana)}` : 'pe ' + dataRo(data)} la ${K.numeEchipa(echipa)}.${pana ? ' Intervalul se schimbă din fișă.' : ''}`, c: 'ok', la: Date.now() };
   ecranCalendar();
   // v2.9.20 (UX 14 nov, B13; decizie Clau): după mutarea datei, dacă clientul fusese anunțat prin SMS, se propune
   // re-anunțarea (nu se trimite nimic singur)
@@ -8855,9 +8915,10 @@ const COZI = {
     f: (l) => ['planificat', 'antecalcul', 'in_lucru', 'faza_intermediara', 'necalculat'].includes(stL(l)) && !(['lider', 'mentenanta', 'membru'].includes(K.rol()) && dataPlan(l) === isoLocal(new Date())) },
   // v2.9.2: aceeași regulă ca departamentul Planificare din meniu (neîncepute, fără dată): o lucrare începută
   // fără dată e deja la echipă (T1 #12: Start arăta 2, meniul 1)
-  dePlanificat: { t: 'De planificat', s: 'lucrări neîncepute, fără dată', cine: ['admin', 'planificare'],
+  // v2.10.0: intervențiile cu termenul cel mai apropiat, primele
+  dePlanificat: { t: 'De planificat', s: 'lucrări neîncepute, fără dată', cine: ['admin', 'planificare'], ordine: (a, b) => (limitaL(a) || '9').localeCompare(limitaL(b) || '9') || ordineCoada(a, b),
     f: (l) => !dataPlan(l) && ['planificat', 'antecalcul', 'necalculat'].includes(stL(l)) },
-  restante: { t: 'Restanțe', s: 'data a trecut, lucrarea n-a început', cine: ['admin', 'planificare', 'lider', 'mentenanta'],
+  restante: { t: 'Restanțe', s: 'data sau termenul au trecut, lucrarea n-a început', ordine: (a, b) => limitaL(a).localeCompare(limitaL(b)), cine: ['admin', 'planificare', 'lider', 'mentenanta'],
     f: (l) => eRestanta(l) },
   // stocul se confirmă după pre-calcul (atunci se știe ce materiale trebuie), înainte de începerea lucrului
   stoc: { t: 'Stoc de confirmat', s: 'montaje cu pre-calcul, fără stoc confirmat', cine: ['admin', 'gestiune'],
@@ -9001,7 +9062,9 @@ function infoScurt(l) {
   const rz = l.rezumatSalvat || (l.antecalcul && l.antecalcul.rezumat) || {};
   const loc = String(l.adresa || '').split(',')[0];
   const d = dataPlan(l);
-  return [TIPURI[tipL(l)].scurt, rz.kWp ? A().nrK(rz.kWp) + ' kWp' : '', loc, d ? d.slice(8, 10) + '.' + d.slice(5, 7) : ''].filter(Boolean).join(' · ');
+  // v2.10.0: la intervenții, intervalul sau termenul
+  const tt = textTermen(l);
+  return [TIPURI[tipL(l)].scurt, rz.kWp ? A().nrK(rz.kWp) + ' kWp' : '', loc, tt || (d ? d.slice(8, 10) + '.' + d.slice(5, 7) : '')].filter(Boolean).join(' · ');
 }
 
 function ecranStart() {
@@ -9066,6 +9129,45 @@ function ecranStart() {
     st.revenireLucrare = 'start';
     if (COZI[b.dataset.coada].ecran === 'verifica') { st.lucrare = l; A().du('verifica', l); } else deschideDinCoada(l, COZI[b.dataset.coada]);
   }; });
+  rezumatRestante(toate);
+}
+// v2.10.0 (ședința din 23 nov 2026): la prima intrare din zi, restanțele contului într-o fereastră peste Start.
+// Nu blochează nimic: se închide cu „Am văzut”, ×, Esc sau clic alături, și nu mai apare în ziua aceea pe acest telefon.
+// Restanțele rămân pe Start, la „Restanțe”, până se rezolvă. Sub Playwright (navigator.webdriver) fereastra apare doar
+// dacă testul o cere (localStorage „ino-rezumat-forteaza”), ca să nu acopere Start-ul în testele celelalte.
+const CHEIE_REZUMAT = 'ino-rezumat-restante';
+function rezumatRestante(toate) {
+  const r = K.rol();
+  if (!K.activ || !COZI.restante.cine.includes(r) || document.querySelector('.modal-problema')) return;
+  let forteaza = false; try { forteaza = !!localStorage.getItem('ino-rezumat-forteaza'); } catch (e) { forteaza = false; }
+  if (navigator.webdriver && !forteaza) return;
+  const lista = toate.filter(COZI.restante.f).sort(COZI.restante.ordine);
+  if (!lista.length) return;
+  const azi_ = isoLocal(new Date()), cine = (K.profil && K.profil.id) || 'fara-cont';
+  let vazut = {}; try { vazut = JSON.parse(localStorage.getItem(CHEIE_REZUMAT) || '{}') || {}; } catch (e) { vazut = {}; }
+  if (vazut[cine] === azi_) return;
+  const m = document.createElement('div');
+  m.className = 'modal-problema rezumat-zi';
+  m.innerHTML = `<div class="modal-in" role="dialog" aria-modal="true" aria-labelledby="rz-t">
+    <button type="button" class="rz-x" id="x-rz-x" aria-label="Închide">×</button>
+    <h2 id="rz-t">${lista.length === 1 ? 'Aveți o restanță' : `Aveți ${lista.length} restanțe`}</h2>
+    <div class="ajutor" style="margin-top:0">Lucrări neîncepute, cu data sau termenul trecut. Le vedeți aici o dată pe zi; rămân pe Start, la „Restanțe”, până se rezolvă.</div>
+    <div class="coada-randuri">${lista.slice(0, 10).map((l) => `<button type="button" class="coada-rand" data-rz-l="${E(l.id)}"><b>${E(l.client || 'Lucrare fără client')}</b><span>${E([infoScurt(l), K.numeEchipa(echipaPlan(l)) || 'fără echipă', 'întârziată din ' + dataRo(limitaL(l))].filter(Boolean).join(' · '))}</span></button>`).join('')}
+      ${lista.length > 10 ? `<button type="button" class="coada-toate" id="x-rz-toate">toate cele ${lista.length}</button>` : ''}</div>
+    <div class="actiuni"><button type="button" class="buton" id="x-rz-ok">Am văzut</button></div></div>`;
+  document.body.appendChild(m);
+  document.body.classList.add('cu-modal');
+  const inchide = () => {
+    try { vazut[cine] = azi_; localStorage.setItem(CHEIE_REZUMAT, JSON.stringify(vazut)); } catch (e) { /* fără spațiu: apare din nou, nu strică nimic */ }
+    m.remove(); if (!document.querySelector('.modal-problema')) document.body.classList.remove('cu-modal');
+  };
+  m.querySelector('#x-rz-ok').onclick = inchide;
+  m.querySelector('#x-rz-x').onclick = inchide;
+  m.addEventListener('click', (ev) => { if (ev.target === m) inchide(); });
+  m.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') inchide(); });
+  m.querySelectorAll('[data-rz-l]').forEach((b) => { b.onclick = () => { const l = K.citesteUna(b.dataset.rzL); inchide(); if (l) { A().stare.revenireLucrare = 'start'; A().deschide(l); } }; });
+  if (m.querySelector('#x-rz-toate')) m.querySelector('#x-rz-toate').onclick = () => { inchide(); mergiLa('coada:restante'); };
+  setTimeout(() => { const b = m.querySelector('#x-rz-ok'); if (b) b.focus(); }, 30);
 }
 const eInfo = (c, r) => (c.info || []).includes(r);
 // v2.9.3: lucrarea din coadă se deschide unde e treaba cozii: raportul pe Consum, anexa pe Detalii, la anexă
@@ -10007,7 +10109,7 @@ function legaLista() {
 /* ------------------------------------------------------------------ *
  * v2.3 — O2: verificarea pozelor cu AI (recomandare pentru Tehnic; decizia rămâne a lui)
  * ------------------------------------------------------------------ */
-const VERSIUNE_APP = '2.9.23';
+const VERSIUNE_APP = '2.10.0';
 window.VERSIUNE_APP = VERSIUNE_APP;
 // v2.8.5: verificarea cu AI costă pe fiecare lucrare, deci o pornesc doar Tehnicul și Adminul, cu confirmare,
 // în limita plafonului lunar setat de Admin (Setări → Verificare AI). Oprită din setări, butonul dispare.
@@ -10087,6 +10189,36 @@ function legaContactSetare() {
     try { await K.salveazaSetare('contact', { nume, telefon, email }); contactAdmin(); b.insertAdjacentHTML('afterend', '<div class="stare-trimitere ok" id="x-contact-salvat">Contactul e salvat.</div>'); }
     catch (e) { eroareCamp('contact-tel', e.message); }
     b.disabled = false;
+  };
+}
+// v2.10.0: Adminul schimbă numele gravităților și zilele de termen (tabelul inoSOLAR al intervențiilor)
+function htmlTermene() {
+  if (!K.activ || !K.serverV3 || K.rol() !== 'admin') return '';
+  const t = termene();
+  const std = (K.setari || {}).termene_interventii ? '' : ' <span class="eticheta">valori standard</span>';
+  return `<section class="card" id="termene"><h2>Termene la intervenții${std}</h2><div class="corp">
+    <div class="ajutor" style="margin-top:0">La o intervenție nouă se alege gravitatea. Termenul de rezolvare = ziua creării + zilele de mai jos. Planificarea vede termenul și dă echipei un interval, nu o zi fixă.</div>
+    ${t.map((g, i) => `<div class="randuri2">${camp('tr-t-' + i, 'Gravitate ' + (i + 1), g.t)}${camp('tr-z-' + i, 'Termen (zile)', String(g.zile), 'inputmode="numeric"')}</div>`).join('')}
+    <div class="actiuni"><button class="buton gol" id="x-tr-std">Înapoi la 1 / 3 / 5 / 7 zile</button><button class="buton" id="x-tr-salv">Salvează termenele</button></div>
+  </div></section>`;
+}
+function legaTermene() {
+  if (!$('#termene')) return;
+  const t = termene();
+  const gata = (txt) => { const b = $('#x-tr-salv'); const v0 = $('#x-tr-salvat'); if (v0) v0.remove(); if (b) b.insertAdjacentHTML('afterend', `<div class="stare-trimitere ok" id="x-tr-salvat">${E(txt)}</div>`); };
+  $('#x-tr-salv').onclick = async () => {
+    const noi = t.map((g, i) => ({ k: g.k, t: v('tr-t-' + i).trim(), zile: A().citesteNumar(v('tr-z-' + i)) }));
+    if (A().aratLipsuri(noi.flatMap((g, i) => [!g.t && { cheie: 'tr-t-' + i, nume: 'Scrieți numele gravității.' },
+      !(Number.isInteger(g.zile) && g.zile >= 0 && g.zile <= 60) && { cheie: 'tr-z-' + i, nume: 'Un număr întreg de zile (0–60).' }]).filter(Boolean), { prefix: 'x-', faraRezumat: true })) return;
+    try { await K.salveazaSetare('termene_interventii', noi); gata('Termenele au fost salvate. Se aplică intervențiilor noi și la schimbarea gravității.'); }
+    catch (e) { aratNuSePoate(e.message); }
+  };
+  $('#x-tr-std').onclick = async () => {
+    try {
+      await K.salveazaSetare('termene_interventii', TERMENE_STD);
+      TERMENE_STD.forEach((g, i) => { if ($('#x-tr-t-' + i)) { $('#x-tr-t-' + i).value = g.t; $('#x-tr-z-' + i).value = String(g.zile); } });
+      gata('Termenele standard au fost puse la loc.');
+    } catch (e) { aratNuSePoate(e.message); }
   };
 }
 function htmlServicii() {
@@ -10513,7 +10645,7 @@ window.EXT = {
   deschide, butoaneLista, legaLista, areStart, COZI, htmlBannerLista, htmlTipScurt, htmlInfoCard, gataDeTrimis, stareText: STARE_TEXT,
   // pentru teste
   TIPURI, ETAPE, etapeLucrare, etapeLipsa, standardContract, inclusInContract, campuriDinContract, anexaCalculata,
-  respinseLista, htmlServicii, legaServicii, htmlContactAdmin, htmlContactSetare, legaContactSetare, semnalePoze, exifDinJpeg, textAnuntSMS, htmlAnuntSMS, pvPDF, verificaPVModel, sumaPartener, ePartener, urcaPozele,
+  respinseLista, htmlServicii, legaServicii, htmlTermene, legaTermene, termene, eRestanta, textTermen, htmlContactAdmin, htmlContactSetare, legaContactSetare, semnalePoze, exifDinJpeg, textAnuntSMS, htmlAnuntSMS, pvPDF, verificaPVModel, sumaPartener, ePartener, urcaPozele,
   itemiMeniu, mergiLa, infoScurt, DEPARTAMENTE, modificariNesalvate, fisaAtinsa: () => fisaAtinsa, tipL, dataPlan, pozeEtapa, salveazaFisaAcum, pastreazaPV, oferaPV,
   localitate, telefonPlauzibil, MOTIVE_NEAPROBAT, CONSTATARI,
   avertismentCod, intrebareTrimitere, mesajUrmator, htmlMesajEcran, aratNuSePoate, laRevenire, htmlStare, puneStare, urmaresteTrimiterea,
@@ -10801,6 +10933,7 @@ table.cal td.tinta:hover{background:var(--galben-deschis)}
 .cal-lucrare span{display:block;color:var(--slab);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cal-lucrare.st-lucru{border-left-color:var(--galben-apasat)}.cal-lucrare.st-validat,.cal-lucrare.st-raportat{border-left-color:#2e7d32}
 .cal-lucrare.restanta{border-left-color:#c62828;background:#fdecea}
+.rezumat-zi .modal-in{position:relative}.rz-x{position:absolute;top:4px;right:4px;width:44px;height:44px;border:0;background:none;font-size:28px;line-height:1;color:var(--slab);cursor:pointer}.rezumat-zi h2{padding-right:40px}
 .cal-lucrare.ales{box-shadow:0 0 0 2px var(--galben) inset;border-color:var(--galben-apasat)}
 .cal-lista .cal-rand{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;border-bottom:1px solid var(--linie);padding:6px 0}
 .cal-lista .cal-rand .cal-lucrare{margin:0}.cal-lista .cal-rand .det{grid-column:1;color:var(--slab);font-size:12px}
@@ -13119,6 +13252,14 @@ function legaConflict(l) {
  * ------------------------------------------------------------------ */
 // textul scris în cantitățile materialelor în plus, când nu e număr (se arată din nou la redesenare)
 const rapExtraText = [];
+// v2.10.0: secțiunile deschise ale raportului de consum rămân deschise după adăugarea sau ștergerea unui material în plus
+const rapDeschise = { id: null, set: new Set() };
+function tineSectiuni(l) { rapDeschise.id = l.id; rapDeschise.set = new Set([...document.querySelectorAll('details.rap-sec[open]')].map((d) => d.dataset.sec)); }
+function focusExtra(i) {
+  const inp = document.querySelector(`[data-extra="${i}"][data-k="den"]`); if (!inp) return;
+  const d = inp.closest('details'); if (d) d.open = true;
+  inp.scrollIntoView({ block: 'center' }); try { inp.focus({ preventScroll: true }); } catch (e) { /* */ }
+}
 function ecranRaport() {
   const l = stare.lucrare;
   if (rapExtraText.id !== l.id) { rapExtraText.length = 0; rapExtraText.id = l.id; }
@@ -13142,7 +13283,14 @@ function ecranRaport() {
   // v2.9.14 (UX 14 nov, M3): secțiunile stau pliate (deschisă doar prima), cu „n linii · n diferențe” în cap;
   // sus, „Totul ca la estimare” și „Adaugă o diferență” (căutare în toate liniile)
   const difere = (v, cant) => v != null && v !== '' && (typeof v !== 'number' || Math.abs(v - cant) > 1e-9);
-  const capSectiune = (sec) => { const n = sec.linii.length, d = sec.linii.filter((x) => difere(rap.valori[sec.nume + '|' + x.den], x.cant)).length; return `${n} ${n === 1 ? 'linie' : 'linii'}${d ? ` · <b>${d} ${d === 1 ? 'diferență' : 'diferențe'}</b>` : ' · ca la estimare'}`; };
+  // v2.10.0 (ședința din 23 nov 2026): materialul în plus se adaugă direct în secțiunea lui și apare imediat acolo
+  // (rap.extra[i].sec = numele secțiunii); cele fără secțiune (sau de dinainte) rămân la „Alte materiale folosite”
+  const numeSec = new Set(rez.sectiuni.map((x) => x.nume));
+  const extraIn = (nume) => rap.extra.map((x, i) => ({ x, i })).filter((o) => o.x.sec === nume);
+  const extraAlte = rap.extra.map((x, i) => ({ x, i })).filter((o) => !o.x.sec || !numeSec.has(o.x.sec));
+  const cantExtra = (x, i) => `value="${x.cant == null ? '' : typeof x.cant === 'number' && isNaN(x.cant) ? E(rapExtraText[i] || '') : E(String(x.cant).replace('.', ','))}"${typeof x.cant === 'number' && isNaN(x.cant) ? ' aria-invalid="true" style="border-color:var(--rosu);background:#fff5f5" title="Cantitate greșită: scrieți doar un număr (ex. 2 sau 2,5)"' : ''}`;
+  const capSectiune = (sec) => { const n = sec.linii.length, d = sec.linii.filter((x) => difere(rap.valori[sec.nume + '|' + x.den], x.cant)).length, p = extraIn(sec.nume).length; return `${n} ${n === 1 ? 'linie' : 'linii'}${d ? ` · <b>${d} ${d === 1 ? 'diferență' : 'diferențe'}</b>` : p ? '' : ' · ca la estimare'}${p ? ` · <b>${p} în plus</b>` : ''}`; };
+  const deschisa = (s, i) => !editabil || (rapDeschise.id === l.id ? rapDeschise.set.has(s.nume) : i === 0);
   const toateLiniile = rez.sectiuni.flatMap((sec) => sec.linii.map((x) => ({ cheie: sec.nume + '|' + x.den, den: x.den, sec: sec.nume })));
   const html = `
   <div class="mesaj info regula-consum" style="margin-top:14px"><b>Se completează doar liniile la care consumul diferă de estimare.</b> Ce rămâne gol se consideră egal cu estimarea.${editabil ? `<button type="button" class="buton gol" id="b-ca-estimat" style="margin-top:8px;width:100%">Totul ca la estimare</button>
@@ -13155,7 +13303,7 @@ function ecranRaport() {
   </div></section>
 
   ${rez.sectiuni.map((s, i) => `
-    <details class="card pliabil rap-sec" data-sec="${E(s.nume)}"${i === 0 || !editabil ? ' open' : ''}><summary><h2>${E(s.nume)}</h2><span class="pliabil-s" data-sec-cap="${E(s.nume)}">${capSectiune(s)}</span></summary><div class="corp"><table class="rap">
+    <details class="card pliabil rap-sec" data-sec="${E(s.nume)}"${deschisa(s, i) ? ' open' : ''}><summary><h2>${E(s.nume)}</h2><span class="pliabil-s" data-sec-cap="${E(s.nume)}">${capSectiune(s)}</span></summary><div class="corp"><table class="rap">
       <tr><th>Material</th><th>Estimat</th><th>Consumat</th><th>Dif.</th></tr>
       ${s.linii.map((x) => {
         const cheie = s.nume + '|' + x.den;
@@ -13167,16 +13315,23 @@ function ecranRaport() {
           <td class="n"><span class="dif ${difClasa(v, x.cant)}" data-dif="${E(cheie)}">${!editabil && (v == null || v === '') ? '0' : difText(v, x.cant)}</span></td>
         </tr>`;
       }).join('')}
-    </table></div></details>`).join('')}
+      ${extraIn(s.nume).map(({ x, i }) => `<tr class="rap-extra">
+          <td><input type="text" data-extra="${i}" data-k="den" value="${E(x.den)}" placeholder="denumirea materialului" aria-label="Material în plus"${dz}>
+            <span class="det rx-um">în plus · <input type="text" data-extra="${i}" data-k="um" value="${E(x.um)}" placeholder="buc, m" aria-label="U.M."${dz}></span></td>
+          <td class="n" style="color:var(--slab)">—</td>
+          <td style="width:88px"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Consumat" data-extra="${i}" data-k="cant" ${cantExtra(x, i)}${dz}></td>
+          <td class="n">${editabil ? `<button class="sterge rx-sterge" data-sterge-extra="${i}" aria-label="Șterge materialul în plus">&times;</button>` : `<span class="dif rosu">+${E(x.cant == null ? '' : String(x.cant).replace('.', ','))}</span>`}</td>
+        </tr>`).join('')}
+    </table>${editabil ? `<button type="button" class="adauga" data-extra-sec="${E(s.nume)}">+ Material în plus la ${E(s.nume.replace(/^\d+\.\s*/, ''))}</button>` : ''}</div></details>`).join('')}
 
   <section class="card"><h2>Alte materiale folosite</h2><div class="corp">
-    <div class="ajutor" style="margin:0 0 8px">Ce s-a folosit pe șantier și nu apare în lista de mai sus.</div>
-    <div id="extra">${rap.extra.length || editabil ? rap.extra.map((x, i) => `
+    <div class="ajutor" style="margin:0 0 8px">Ce s-a folosit pe șantier și nu se potrivește în nicio secțiune de mai sus. Materialul în plus dintr-o secțiune se adaugă cu butonul din secțiunea lui.</div>
+    <div id="extra">${extraAlte.length || editabil ? extraAlte.map(({ x, i }) => `
       <div class="camp-pv">
         ${editabil ? `<button class="sterge" data-sterge-extra="${i}" aria-label="Șterge">&times;</button>` : ''}
         <div><label>Material</label><input type="text" data-extra="${i}" data-k="den" value="${E(x.den)}"${dz}></div>
         <div class="randuri2" style="margin-top:8px">
-          <div><label>Cantitate</label><input type="text" inputmode="decimal" autocomplete="off" data-extra="${i}" data-k="cant" value="${x.cant == null ? '' : typeof x.cant === 'number' && isNaN(x.cant) ? E(rapExtraText[i] || '') : E(String(x.cant).replace('.', ','))}"${typeof x.cant === 'number' && isNaN(x.cant) ? ' aria-invalid="true" style="border-color:var(--rosu);background:#fff5f5" title="Cantitate greșită: scrieți doar un număr (ex. 2 sau 2,5)"' : ''}${dz}></div>
+          <div><label>Cantitate</label><input type="text" inputmode="decimal" autocomplete="off" data-extra="${i}" data-k="cant" ${cantExtra(x, i)}${dz}></div>
           <div><label>U.M.</label><input type="text" data-extra="${i}" data-k="um" value="${E(x.um)}" placeholder="buc, m"${dz}></div>
         </div>
       </div>`).join('') : '<div class="ajutor">Nimic în plus.</div>'}</div>
@@ -13245,9 +13400,15 @@ function ecranRaport() {
     };
   });
   document.querySelectorAll('[data-sterge-extra]').forEach((b) => {
-    b.onclick = () => { rap.extra.splice(+b.dataset.stergeExtra, 1); rapExtraText.splice(+b.dataset.stergeExtra, 1); ecranRaport(); };
+    b.onclick = () => { tineSectiuni(l); rap.extra.splice(+b.dataset.stergeExtra, 1); rapExtraText.splice(+b.dataset.stergeExtra, 1); ecranRaport(); };
   });
-  if ($('#b-extra')) $('#b-extra').onclick = () => { rap.extra.push({ den: '', um: 'buc', cant: null }); ecranRaport(); };
+  if ($('#b-extra')) $('#b-extra').onclick = () => { tineSectiuni(l); rap.extra.push({ den: '', um: 'buc', cant: null }); ecranRaport(); focusExtra(rap.extra.length - 1); };
+  // v2.10.0: „+ Material în plus la …”: rândul nou apare imediat în secțiune, cu cursorul pe denumire
+  document.querySelectorAll('[data-extra-sec]').forEach((b) => { b.onclick = () => {
+    tineSectiuni(l); rapDeschise.set.add(b.dataset.extraSec);
+    rap.extra.push({ den: '', um: 'buc', cant: null, sec: b.dataset.extraSec });
+    ecranRaport(); focusExtra(rap.extra.length - 1);
+  }; });
   // „Totul ca la estimare”: liniile goale primesc cantitatea estimată (cele scrise deja rămân)
   if ($('#b-ca-estimat')) $('#b-ca-estimat').onclick = () => {
     document.querySelectorAll('[data-rap]').forEach((el) => {
@@ -13798,7 +13959,7 @@ function ecranAdmin() {
     <section class="card" data-fila="setari"${ascunsa('setari')}><h2>Date</h2><div class="corp">
       <div class="actiuni"><button class="buton gol" id="b-catalog">Catalog de echipamente</button><button class="buton gol" id="b-nomenclator">Nomenclator și recepție</button><button class="buton gol" id="b-arhiva">Lucrări arhivate</button>${window.EXT && K.serverV2 ? '<button class="buton gol" id="b-parteneri">Parteneri</button><button class="buton gol" id="b-preturi">Prețuri materiale parteneri</button><button class="buton gol" id="b-rapoarte-admin">Rapoarte</button>' : ''}</div>
     </div></section>
-    <div data-fila="setari"${ascunsa('setari')}>${window.EXT && window.EXT.htmlServicii ? window.EXT.htmlServicii() : ''}${window.EXT && window.EXT.htmlContactSetare ? window.EXT.htmlContactSetare() : ''}</div>
+    <div data-fila="setari"${ascunsa('setari')}>${window.EXT && window.EXT.htmlServicii ? window.EXT.htmlServicii() : ''}${window.EXT && window.EXT.htmlContactSetare ? window.EXT.htmlContactSetare() : ''}${window.EXT && window.EXT.htmlTermene ? window.EXT.htmlTermene() : ''}</div>
     ${panou}`;
   legaFileAdmin();
   $('#bara-in').innerHTML = `<button class="buton gol" id="b-lista">${areStart() ? 'Înapoi la start' : 'Înapoi la lucrări'}</button>`;
@@ -13960,6 +14121,7 @@ function ecranAdmin() {
   $('#b-nomenclator').onclick = () => du('nomenclator');
   if (window.EXT && window.EXT.legaServicii) window.EXT.legaServicii();
   if (window.EXT && window.EXT.legaContactSetare) window.EXT.legaContactSetare();
+  if (window.EXT && window.EXT.legaTermene) window.EXT.legaTermene();   // v2.10.0
 }
 
 // Import conturi din listă (Admin): rânduri „nume; email; rol; echipă; partener”, verificate înainte de creare.
